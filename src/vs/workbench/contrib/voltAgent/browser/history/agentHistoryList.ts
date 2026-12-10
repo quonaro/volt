@@ -95,6 +95,12 @@ const identityProvider: IIdentityProvider<HistoryElement> = {
 	}
 };
 
+function turnsLabel(turns: number): string {
+	return turns === 1
+		? localize('voltAgent.history.oneTurn', "1 message")
+		: localize('voltAgent.history.turns', "{0} messages", turns);
+}
+
 function sessionSummary(session: IAgentSessionMeta): string {
 	switch (session.status) {
 		case 'running':
@@ -112,9 +118,37 @@ function sessionSummary(session: IAgentSessionMeta): string {
 	if (session.turnCount === 0) {
 		return localize('voltAgent.history.draft', "Draft");
 	}
-	return session.turnCount === 1
-		? localize('voltAgent.history.oneTurn', "1 message")
-		: localize('voltAgent.history.turns', "{0} messages", session.turnCount);
+	return turnsLabel(session.turnCount);
+}
+
+/**
+ * The line under the title in the clock dropdown: what the agent last did, or
+ * the first prompt when there is no summary yet, then the message count.
+ */
+function compactSessionDescription(session: IAgentSessionMeta): string {
+	const settled = session.status === 'idle' || session.status === 'done';
+	const preview = settled ? session.summary || session.preview : '';
+	const text = preview || sessionSummary(session);
+	if (session.turnCount === 0) {
+		return text;
+	}
+	const count = turnsLabel(session.turnCount);
+	return text === count ? text : `${text} · ${count}`;
+}
+
+/** Relative time for a session row: the clock for today, the date for older chats. */
+function sessionTimeLabel(session: IAgentSessionMeta): string {
+	const at = new Date(session.updatedAt || session.createdAt);
+	const now = new Date();
+	if (at.toDateString() === now.toDateString()) {
+		return at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+	}
+	const yesterday = new Date(now);
+	yesterday.setDate(now.getDate() - 1);
+	if (at.toDateString() === yesterday.toDateString()) {
+		return localize('voltAgent.history.yesterdayShort', "Yesterday");
+	}
+	return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 interface IHistoryTemplate {
@@ -123,6 +157,7 @@ interface IHistoryTemplate {
 	readonly text: HTMLElement;
 	readonly name: HTMLElement;
 	readonly description: HTMLElement;
+	readonly meta: HTMLElement;
 	readonly keybinding: HTMLElement;
 	readonly draftDot: HTMLElement;
 	readonly pin: HTMLButtonElement;
@@ -149,13 +184,11 @@ const ROW_HEIGHT = 22;
 const DIVIDER_HEIGHT = 11;
 
 class AgentHistoryDelegate implements IListVirtualDelegate<HistoryElement> {
-	constructor(private readonly compact: boolean) { }
-
 	getHeight(element: HistoryElement): number {
 		if (element.type === 'divider') {
 			return DIVIDER_HEIGHT;
 		}
-		return element.type === 'session' && element.detailed && !this.compact ? 36 : ROW_HEIGHT;
+		return element.type === 'session' && element.detailed ? 36 : ROW_HEIGHT;
 	}
 
 	getTemplateId(): string {
@@ -175,6 +208,7 @@ class AgentHistoryRenderer implements ITreeRenderer<HistoryElement, void, IHisto
 		const text = append(container, $('span.volt-agent-history-text'));
 		const name = append(text, $('span.name'));
 		const description = append(text, $('span.description'));
+		const meta = append(container, $('span.meta'));
 		const keybinding = append(container, $('span.keybinding'));
 		const draftDot = append(container, $('span.draft-dot'));
 		const pin = append(container, $('button.volt-agent-history-action.pin')) as HTMLButtonElement;
@@ -185,7 +219,7 @@ class AgentHistoryRenderer implements ITreeRenderer<HistoryElement, void, IHisto
 		const trash = append(actions, $('button.volt-agent-history-action')) as HTMLButtonElement;
 		trash.appendChild(renderIcon(Codicon.trash));
 		setAgentTooltip(trash, localize('voltAgent.history.delete', "Delete"));
-		return { container, icon, text, name, description, keybinding, draftDot, pin, actions, more, trash, elementDisposables: new DisposableStore() };
+		return { container, icon, text, name, description, meta, keybinding, draftDot, pin, actions, more, trash, elementDisposables: new DisposableStore() };
 	}
 
 	renderElement(node: ITreeNode<HistoryElement, void>, _index: number, template: IHistoryTemplate): void {
@@ -194,6 +228,7 @@ class AgentHistoryRenderer implements ITreeRenderer<HistoryElement, void, IHisto
 		template.name.textContent = '';
 		template.description.textContent = '';
 		template.description.style.display = 'none';
+		template.meta.textContent = '';
 		template.text.removeAttribute('title');
 		template.keybinding.textContent = '';
 		template.container.classList.remove('is-group', 'is-action', 'is-divider', 'is-session', 'is-more', 'is-message', 'is-cloud', 'cloud-active', 'cloud-succeeded', 'cloud-failed', 'cloud-muted', 'is-nested', 'is-pinned', 'has-draft', 'running', 'detailed');
@@ -260,22 +295,27 @@ class AgentHistoryRenderer implements ITreeRenderer<HistoryElement, void, IHisto
 	private renderSession(element: HistorySessionElement, template: IHistoryTemplate): void {
 		const { session, detailed } = element;
 		const titleText = session.title || localize('voltAgent.history.untitled', "New Agent");
-		const summaryText = sessionSummary(session);
 		template.container.classList.add('is-session');
 		template.container.classList.toggle('is-pinned', !!session.pinned);
 		template.container.classList.toggle('running', session.status === 'running');
-		template.container.classList.toggle('detailed', detailed && !this.host.compact);
+		template.container.classList.toggle('detailed', detailed);
 		template.icon.appendChild(createHistoryStatusIcon(session.status, session.hasDraft, session.turnCount));
 		template.name.textContent = titleText;
 		template.text.title = titleText;
 
-		if (detailed && !this.host.compact) {
-			let description = summaryText;
-			if (this.host.allWorkspaces && session.workspaceId !== this.host.currentWorkspaceId && session.workspaceLabel) {
-				description = `${summaryText} · ${session.workspaceLabel}`;
+		if (detailed) {
+			let description = sessionSummary(session);
+			if (this.host.compact) {
+				description = compactSessionDescription(session);
+				template.meta.textContent = sessionTimeLabel(session);
+			} else if (this.host.allWorkspaces && session.workspaceId !== this.host.currentWorkspaceId && session.workspaceLabel) {
+				description = `${description} · ${session.workspaceLabel}`;
 			}
 			template.description.textContent = description;
-			template.description.style.display = '';
+			template.description.style.display = description ? '' : 'none';
+			if (this.host.compact && description) {
+				template.text.title = `${titleText}\n${description}`;
+			}
 		}
 
 		if (session.hasDraft && session.turnCount > 0) {
@@ -407,7 +447,7 @@ export class AgentHistoryList extends Disposable implements IHistoryRendererHost
 			WorkbenchObjectTree<HistoryElement>,
 			'AgentHistory',
 			this.treeContainer,
-			new AgentHistoryDelegate(this.compact),
+			new AgentHistoryDelegate(),
 			[renderer],
 			{
 				accessibilityProvider: new AgentHistoryAccessibilityProvider(),

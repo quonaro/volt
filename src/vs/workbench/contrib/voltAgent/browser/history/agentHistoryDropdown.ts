@@ -57,7 +57,7 @@ export function toggleAgentHistoryDropdown(
 			const list = store.add(instantiationService.createInstance(AgentHistoryList, menu, {
 				compact: true,
 				search: true,
-				pageSize: 12,
+				pageSize: 20,
 				onOpen: session => {
 					contextViewService.hideContextView();
 					onOpen(session);

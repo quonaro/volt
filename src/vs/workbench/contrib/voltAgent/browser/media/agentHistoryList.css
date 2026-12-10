@@ -212,6 +212,25 @@
 	color: var(--vscode-descriptionForeground);
 }
 
+.volt-agent-history-row .meta {
+	flex: none;
+	display: none;
+	color: var(--vscode-descriptionForeground);
+	font-size: 11px;
+	padding-left: 6px;
+	white-space: nowrap;
+}
+
+.volt-agent-history.compact .volt-agent-history-row.is-session.detailed .meta {
+	display: block;
+}
+
+.volt-agent-history.compact .monaco-list-row:hover .volt-agent-history-row.detailed .meta,
+.volt-agent-history.compact .monaco-list-row.focused .volt-agent-history-row.detailed .meta,
+.volt-agent-history.compact .monaco-list-row.selected .volt-agent-history-row.detailed .meta {
+	visibility: hidden;
+}
+
 .volt-agent-history-row .keybinding {
 	flex: none;
 	display: none;
@@ -327,8 +346,8 @@
 
 /* Clock dropdown */
 .context-view .volt-agent-dropdown.history {
-	width: 300px;
-	max-width: 320px;
+	width: 400px;
+	max-width: 440px;
 	padding: 0;
 	display: flex;
 	flex-direction: column;
