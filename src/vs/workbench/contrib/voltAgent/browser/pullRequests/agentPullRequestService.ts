@@ -57,6 +57,7 @@ import {
 	buildBranchNamePrompt,
 	buildPullRequestTextPrompt,
 	buildCommitMessagePrompt,
+	GIT_TEXT_SYSTEM_PROMPT,
 	buildWatchMessage,
 	changedPullRequestsInOutput,
 	collectRemarks,
@@ -1547,7 +1548,7 @@ export class AgentPullRequestService extends Disposable implements IAgentPullReq
 		if (!summary.commits.length && !summary.patch.trim()) {
 			return undefined;
 		}
-		const raw = await this.runtime.generateText(buildPullRequestTextPrompt(summary.head, summary.base, summary.commits, summary.stat, summary.patch, summary.template), { sessionId, slot: 'git' });
+		const raw = await this.runtime.generateText(buildPullRequestTextPrompt(summary.head, summary.base, summary.commits, summary.stat, summary.patch, summary.template), { sessionId, slot: 'git', systemPrompt: GIT_TEXT_SYSTEM_PROMPT });
 		const parsed = parseGeneratedJson(raw, ['title', 'body'] as const);
 		if (parsed?.title) {
 			return { title: sanitizeCommitSubject(parsed.title, summary.commits.at(-1)), body: (parsed.body ?? '').trim() };
@@ -1563,8 +1564,14 @@ export class AgentPullRequestService extends Disposable implements IAgentPullReq
 		if (!summary.files.trim()) {
 			return undefined;
 		}
-		const raw = await this.runtime.generateText(buildCommitMessagePrompt(summary.branch, summary.files, summary.patch, summary.recentSubjects, previous), { sessionId, slot: 'git' });
-		return commitMessageFrom(raw);
+		const raw = await this.runtime.generateText(buildCommitMessagePrompt(summary.branch, summary.files, summary.patch, summary.recentSubjects, previous), { sessionId, slot: 'git', systemPrompt: GIT_TEXT_SYSTEM_PROMPT });
+		const message = commitMessageFrom(raw);
+		if (!message) {
+			// Changes are there (checked above), so an empty answer is a model that did not write, not an
+			// empty diff: said here as an error so no caller shows "there are no changes" for it.
+			throw new Error(localize('voltPr.noCommitMessage', "No commit message came back. Set a model that can write text under Settings > Providers > Commit messages and pull requests, then try again."));
+		}
+		return message;
 	}
 
 	async suggestBranchNames(folder: string, sessionId?: string): Promise<string[]> {
@@ -1587,7 +1594,7 @@ export class AgentPullRequestService extends Disposable implements IAgentPullReq
 			patch: changes?.patch ?? '',
 			recentSubjects: changes?.recentSubjects ?? [],
 		});
-		const raw = await this.runtime.generateText(prompt, { sessionId, slot: 'git' });
+		const raw = await this.runtime.generateText(prompt, { sessionId, slot: 'git', systemPrompt: GIT_TEXT_SYSTEM_PROMPT });
 		return branchNamesFrom(raw, status.branch);
 	}
 

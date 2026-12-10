@@ -993,6 +993,15 @@ export function buildExplainPrompt(pr: Pick<IVoltPullRequest, 'number' | 'title'
 const MAX_DIFF_CHARS = 40_000;
 const MAX_FILES_CHARS = 6_000;
 
+/**
+ * The system prompt for the git text slots (commit messages, pull request text, branch names).
+ *
+ * The full instructions travel in the user prompt; this one is what lets an agent without a print
+ * mode (OpenCode, Grok, Kimi) answer at all: `VoltRuntimeService.generateWith` starts a text-only
+ * session of the agent for those, and that path needs a system prompt to take it.
+ */
+export const GIT_TEXT_SYSTEM_PROMPT = 'You write git commit messages, pull request titles and descriptions, and branch names. Answer with what the message asks for, and nothing else.';
+
 function clip(text: string, max: number): string {
 	return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters left out)` : text;
 }
