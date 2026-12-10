@@ -1,0 +1,123 @@
+# lota.yml - local build/install tasks for this personal Volt fork.
+# See AGENTS.md: no PRs upstream unless the user explicitly asks.
+
+shell: bash
+
+build:
+  desc: Build Volt
+  color: cyan
+
+  dev:
+    desc: Fast dev emit into out/ (Oxc, no type check, ~6 s); launch with ./scripts/code.sh
+    color: green
+    script: |
+      set -euo pipefail
+      npm run transpile-client-oxc
+      echo "==> Dev build ready in out/"
+
+  prod:
+    desc: Package into ../VSCode-linux-x64 (Node 22 + gulp vscode-linux-x64)
+    color: yellow
+    script: |
+      set -euo pipefail
+
+      NODE_VERSION="$(tr -d '[:space:]' < .nvmrc)"
+      case "$(uname -m)" in
+        x86_64|amd64) NODE_ARCH=x64 ;;
+        aarch64|arm64) NODE_ARCH=arm64 ;;
+        *) echo "error: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+      esac
+
+      # The system Node is too new for the packager; keep a pinned Node next to the cache.
+      NODE_ROOT="${XDG_CACHE_HOME:-${HOME}/.cache}/volt/node-v${NODE_VERSION}-linux-${NODE_ARCH}"
+      if [ ! -x "${NODE_ROOT}/bin/node" ]; then
+        echo "==> Fetching Node ${NODE_VERSION} (${NODE_ARCH}) into ${NODE_ROOT}"
+        mkdir -p "$(dirname "${NODE_ROOT}")"
+        TARBALL_DIR="$(mktemp -d)"
+        curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" -o "${TARBALL_DIR}/node.tar.xz"
+        tar -xJf "${TARBALL_DIR}/node.tar.xz" -C "$(dirname "${NODE_ROOT}")"
+        rm -rf "${TARBALL_DIR}"
+      fi
+      export PATH="${NODE_ROOT}/bin:${PATH}"
+      echo "==> Using Node $(node -v)"
+
+      [ -x .build/electron/code-oss ] || { echo "error: .build/electron is missing (see docs/dev-build-and-launch-pitfalls.md)" >&2; exit 1; }
+
+      # Known upstream type errors (TS4094 in voltTestController, two pre-existing import
+      # cycles) are not ours: report them but still emit, as documented for packaged builds.
+      VOLT_BUILD_IGNORE_TYPE_ERRORS=1 \
+      NODE_OPTIONS="--max-old-space-size=${VOLT_BUILD_HEAP:-16384}" \
+        node ./node_modules/gulp/bin/gulp.js vscode-linux-x64
+
+      echo "==> Package ready: ../VSCode-linux-x64"
+
+install:
+  desc: Build prod and install the desktop app into ~/.local/share/volt (+ ~/.local/bin/volt)
+  color: green
+  depends:
+    - build.prod
+  script: |
+    set -euo pipefail
+
+    PKG="../VSCode-linux-x64"
+    DEST="${VOLT_INSTALL_DIR:-${HOME}/.local/share/volt}"
+    [ -x "${PKG}/code-oss" ] || { echo "error: ${PKG} is not a packaged build; run 'lota build prod'" >&2; exit 1; }
+
+    echo "==> Closing a running Volt"
+    pkill -9 -f "local/share/volt/vol[t]" 2>/dev/null || true
+
+    echo "==> Copying ${PKG} to ${DEST}"
+    mkdir -p "${DEST}"
+    cp -a "${PKG}"/. "${DEST}"/
+    mv -f "${DEST}/code-oss" "${DEST}/volt"
+
+    # The package still carries the OSS identity; apply the stable channel from
+    # build/volt/qualities.json to the installed copy (the tracked product.json stays clean).
+    echo "==> Writing release identity to product.json"
+    node - "${DEST}/resources/app/product.json" <<'NODE'
+    const fs = require('fs');
+    const file = process.argv[2];
+    const identity = JSON.parse(fs.readFileSync('build/volt/qualities.json', 'utf8')).stable.product;
+    const product = JSON.parse(fs.readFileSync(file, 'utf8'));
+    Object.assign(product, identity, { quality: 'stable' });
+    delete product.updateUrl;
+    fs.writeFileSync(file, JSON.stringify(product, null, '\t') + '\n');
+    NODE
+
+    echo "==> CLI launcher"
+    sed 's|^ELECTRON="\$VSCODE_PATH/code-oss"$|ELECTRON="$VSCODE_PATH/volt"|' "${DEST}/bin/code-oss" > "${DEST}/bin/volt"
+    chmod +x "${DEST}/bin/volt"
+    mkdir -p "${HOME}/.local/bin"
+    ln -sf "${DEST}/volt" "${HOME}/.local/bin/volt"
+
+    echo "==> Desktop entry and icon"
+    mkdir -p "${HOME}/.local/share/applications" "${HOME}/.local/share/icons"
+    if [ -f brand/volt-icon.png ]; then
+      cp -f brand/volt-icon.png "${HOME}/.local/share/icons/volt.png"
+    fi
+    cat > "${HOME}/.local/share/applications/volt.desktop" <<DESKTOP
+    [Desktop Entry]
+    Type=Application
+    Name=Volt
+    GenericName=Agentic Code Editor
+    Comment=VS Code core with AI agents over ACP (OpenCode, Claude, Codex)
+    Exec=${HOME}/.local/bin/volt --class=Volt %F
+    Icon=${HOME}/.local/share/icons/volt.png
+    Terminal=false
+    Categories=Development;IDE;TextEditor;Utility;
+    StartupNotify=true
+    StartupWMClass=code-oss
+    Keywords=vscode;code;editor;ide;agent;acp;opencode;ai;
+    Actions=new-window;
+
+    [Desktop Action new-window]
+    Name=New Window
+    Exec=${HOME}/.local/bin/volt --class=Volt --new-window
+    DESKTOP
+    chmod +x "${HOME}/.local/share/applications/volt.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
+    fi
+
+    echo "==> Installed ${DEST}"
+    echo "    Launch: volt   (or the Volt desktop entry)"
