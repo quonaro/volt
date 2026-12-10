@@ -117,6 +117,10 @@ A few things about the dev loop that have cost people an afternoon:
 - **Language features missing?** Go to References, Format Document, and the Git view all come from built-in extensions that must be compiled. `make start` does this for you. If something is gone anyway, look in the extension host log for `entry point is missing` and run `make extensions`.
 - **Use a separate profile for risky experiments.** Launch a second instance with `--user-data-dir /tmp/volt-test` so you don't touch your real chats and settings.
 - **Don't test on a window you're also typing in.** If you drive the UI with scripts or the DevTools protocol, use a fresh profile and say clearly which window is the test one.
+- **The window is blank / the interface never loads / the icon does nothing?** See
+  [docs/dev-build-and-launch-pitfalls.md](docs/dev-build-and-launch-pitfalls.md): a corrupted Chromium
+  cache in the profile, a stale main process holding it, a missing display environment, and the
+  packaging steps with their Node 22 and Electron extraction gotchas. Start there before rebuilding.
 
 ## How the code is organized
 
