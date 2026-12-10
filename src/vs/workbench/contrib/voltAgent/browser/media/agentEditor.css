@@ -4836,6 +4836,16 @@ pre.volt-agent-searchable {
 	overflow: visible;
 }
 
+/* The model's name stays whole: its group wraps the button rather than clipping it. */
+.volt-agent-toolbar.toolbar-wrap .volt-agent-toolbar-start {
+	flex-wrap: wrap;
+	overflow: visible;
+}
+
+.volt-agent-toolbar.toolbar-wrap .volt-agent-model {
+	flex: 0 0 auto;
+}
+
 .volt-agent-toolbar-start {
 	display: flex;
 	align-items: center;
@@ -5043,6 +5053,67 @@ pre.volt-agent-searchable {
 .volt-agent-model:focus,
 .volt-agent-model:focus-visible {
 	outline: none;
+}
+
+/* MCP: how many of the project's servers are up, next to the composer's buttons. */
+.volt-agent-mcp {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: color-mix(in srgb, var(--vscode-foreground) 46%, transparent);
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
+.volt-agent-mcp:hover {
+	background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+	color: color-mix(in srgb, var(--vscode-foreground) 70%, transparent);
+}
+
+.volt-agent-mcp:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+.volt-agent-mcp.hidden {
+	display: none;
+}
+
+.volt-agent-mcp .codicon {
+	font-size: 13px;
+	flex-shrink: 0;
+}
+
+.volt-agent-mcp-label {
+	letter-spacing: 0.02em;
+}
+
+.volt-agent-mcp-count {
+	font-variant-numeric: tabular-nums;
+	opacity: 0.7;
+}
+
+.volt-agent-mcp.all-ready {
+	color: color-mix(in srgb, var(--vscode-foreground) 68%, transparent);
+}
+
+.volt-agent-mcp.has-error {
+	color: var(--vscode-editorWarning-foreground, #d7a15a);
+}
+
+/* The follow-up pill has room for the model and the buttons, not for the servers. */
+.volt-agent-input-box.follow-up:not(.multiline) .volt-agent-mcp {
+	display: none !important;
 }
 
 .volt-agent-model {

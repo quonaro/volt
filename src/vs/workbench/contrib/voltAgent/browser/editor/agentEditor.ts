@@ -80,6 +80,7 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { ACCESS_MODE_OPTIONS } from '../../../../services/voltRuntime/common/access/accessModes.js';
 import { normalizeVoltMode, VoltMode } from '../../../../services/voltRuntime/common/modes.js';
 import { IAgentRuntimeService, type IVoltCompactionPlan } from '../../../../services/voltRuntime/common/runtime.js';
+import { IVoltHostToolService } from '../../../../services/voltRuntime/common/hostTools.js';
 import { isLiveTaskState } from '../../../../services/voltRuntime/common/orchestration/agentTasks.js';
 import { readableModelLabel } from '../../../../services/voltRuntime/common/models/modelMeta.js';
 import { IAgentOrchestratorService, IOrchPrompt, IOrchQueueItem, IOrchSubmitResult, OrchDelivery, OrchEvent } from '../../../../services/voltRuntime/common/orchestration/orchestrator.js';
@@ -220,6 +221,7 @@ import { OPEN_PULL_REQUEST_COMMAND_ID } from '../pullRequests/agentPullRequestCo
 import { NEW_AUTOMATION_COMMAND_ID, OPEN_AUTOMATIONS_COMMAND_ID } from '../automations/automationCommands.js';
 import { createModeIcon, ModeIconId } from '../chrome/agentModeIcons.js';
 import { showAgentPlusMenu } from '../composer/agentPlusMenu.js';
+import { AgentMcpStatusChip } from '../composer/agentMcpStatus.js';
 import { IVoltMenuHandle, IVoltMenuItem, IVoltMenuSection, showVoltMenu } from '../ui/menu/voltMenu.js';
 import { AgentMentionController, IAgentDisplayMention, IAgentImageAttachment, IAgentImagePayload, IAgentMentionHost, browserMentionColor, cloneDisplayMentions, imageAttachmentsFromMentions, mentionIconClasses, setComposerClipData, videoDetail } from '../composer/agentMentions.js';
 import { placeMessageMentions } from '../composer/agentMentionImages.js';
@@ -882,6 +884,7 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 	private toolbarStartEl!: HTMLElement;
 	private toolbarEndEl!: HTMLElement;
 	private zoomButton!: HTMLButtonElement;
+	private mcpChip!: AgentMcpStatusChip;
 	private contextUsageView!: AgentContextUsageView;
 	private attachButton!: HTMLButtonElement;
 	/** Voice when the send button is not the mic: in follow-ups and while a draft is typed. */
@@ -1273,6 +1276,7 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 			this.renderSuggestChips();
 			this.updateSendButton();
 			this.renderCloneBanner();
+			this.mcpChip?.refresh();
 		}));
 		this._register(this.voltProjects.onDidChange(() => this.renderCloneBanner()));
 		this._register(this.sessionContext.onDidChangeProjects(() => {
@@ -1702,6 +1706,14 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 
 		this.zoomButton = append(this.toolbarEndEl, $('button.volt-agent-icon-btn.volt-agent-zoom-btn')) as HTMLButtonElement;
 		this.updateZoomButton();
+		// How many of the project's MCP servers are up, and which: the chat's own tools, on the composer.
+		this.mcpChip = this._register(this.instantiationService.createInstance(AgentMcpStatusChip, { root: () => this.surfaceHost.executionRoot() }));
+		this.toolbarEndEl.insertBefore(this.mcpChip.element, this.zoomButton);
+		const hostTools = this.instantiationService.invokeFunction(accessor => accessor.getIfExists(IVoltHostToolService));
+		if (hostTools) {
+			this._register(hostTools.onDidChangeMcp(() => this.mcpChip.refresh()));
+		}
+		this.mcpChip.refresh();
 		const toolbarWindow = getWindow(this.toolbarEl);
 		let inputBoxWidth = 0;
 		const toolbarResizeObserver = new toolbarWindow.ResizeObserver(() => {
@@ -2101,7 +2113,6 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 		this.modelButton.style.minWidth = 'max-content';
 		const startNatural = this.groupUsedWidth(this.toolbarStartEl);
 		const endNatural = this.groupUsedWidth(this.toolbarEndEl);
-		const modelNatural = this.modelButton.offsetWidth;
 		this.modeButton.style.removeProperty('min-width');
 		this.modelButton.style.removeProperty('min-width');
 
@@ -2121,31 +2132,9 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 			}
 		}
 
-		const MODEL_LABEL_MIN = 80;
-		if (modelLabel) {
-			const labelNatural = modelLabel.scrollWidth;
-			const chrome = Math.max(0, this.modelButton.offsetWidth - modelLabel.offsetWidth);
-			const shrink = Math.min(deficit, Math.max(0, labelNatural - MODEL_LABEL_MIN));
-			if (shrink > 0) {
-				toolbar.classList.add('compact-model-truncate');
-				const labelWidth = Math.max(MODEL_LABEL_MIN, labelNatural - shrink);
-				modelLabel.style.width = `${labelWidth}px`;
-				modelLabel.style.maxWidth = `${labelWidth}px`;
-				this.modelButton.style.maxWidth = `${chrome + labelWidth}px`;
-				deficit -= shrink;
-			}
-			if (deficit <= 0) {
-				this.syncModelTooltip();
-				return;
-			}
-		}
-
-		toolbar.classList.add('compact-model-icon');
+		// The model's name is shown whole: what the composer writes on is not something to guess from a
+		// truncated label. The toolbar gives up its other buttons and wraps instead of cutting it.
 		this.syncModelTooltip();
-		deficit -= Math.max(0, modelNatural - this.modelButton.offsetWidth);
-		if (deficit <= 0) {
-			return;
-		}
 
 		if (this.openNewButton && getWindow(this.openNewButton).getComputedStyle(this.openNewButton).display !== 'none') {
 			const openNatural = this.openNewButton.offsetWidth;
@@ -9162,6 +9151,7 @@ export class AgentEditor extends EditorPane implements IAgentFindHost, IAgentQue
 
 	private syncQueueStack(): void {
 		this.syncQuestionTray();
+		this.mcpChip?.refresh();
 		this.commitReviewSlot?.setSession(this.sessionKey);
 		this.voiceChatSlot?.setSession(this.sessionKey);
 		this.threadCards?.setSession(this.sessionKey);
